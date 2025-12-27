@@ -1,0 +1,26 @@
+﻿---
+# Day-1 safe networking tasks (NO automatic restart)
+
+- name: Ensure vmbr0 is VLAN-aware (non-destructive)
+  blockinfile:
+    path: /etc/network/interfaces
+    marker: "# {mark} ANSIBLE MANAGED VMBR0"
+    block: |
+      auto {{ proxmox.network.bridge }}
+      iface {{ proxmox.network.bridge }} inet manual
+          bridge-ports {{ proxmox.network.physical_nic }}
+          bridge-stp off
+          bridge-fd 0
+          bridge-vlan-aware yes
+          bridge-vids 2-4094
+
+- name: Ensure vmbr1 exists (isolated lab bridge)
+  blockinfile:
+    path: /etc/network/interfaces
+    marker: "# {mark} ANSIBLE MANAGED VMBR1"
+    block: |
+      auto vmbr1
+      iface vmbr1 inet manual
+          bridge-ports none
+          bridge-stp off
+          bridge-fd 0

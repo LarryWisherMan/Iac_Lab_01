@@ -1,0 +1,39 @@
+- name: Proxmox API bootstrap (ONE-TIME ONLY)
+  hosts: all
+  gather_facts: false
+
+  vars:
+    api_user: terraform@pve
+    api_token_name: terraform-token
+
+  tasks:
+    - name: Ensure API user exists
+      command: pveum user add {{ api_user }}
+      register: user_create
+      failed_when: false
+
+    - name: Assign roles to API user
+      command: >
+        pveum aclmod / -user {{ api_user }}
+        -role PVEVMAdmin,PVEDatastoreUser,PVETemplateUser,PVEAuditor
+
+    - name: Create API token (RUN ONCE, CAPTURE OUTPUT)
+      command: >
+        pveum user token add {{ api_user }} {{ api_token_name }}
+      register: token_output
+      no_log: true
+
+    - name: Display API token (COPY NOW — WILL NOT BE SHOWN AGAIN)
+      debug:
+        msg: |
+          ===============================
+          PROXMOX API TOKEN (ONE TIME)
+          ===============================
+          Token ID:
+            {{ api_user }}!{{ api_token_name }}
+
+          Token Secret:
+            {{ token_output.stdout }}
+
+          COPY THIS NOW.
+          It cannot be retrieved again.

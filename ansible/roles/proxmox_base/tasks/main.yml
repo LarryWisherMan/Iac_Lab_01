@@ -1,0 +1,19 @@
+﻿- name: Update apt cache
+  apt:
+    update_cache: true
+
+- name: Install base packages
+  apt:
+    name:
+      - curl
+      - vim
+      - htop
+      - ca-certificates
+    state: present
+
+- name: Remove no subscription prompt
+  ansible.builtin.replace:
+    path: /usr/share/javascript/proxmox-widget-toolkit/proxmoxlib.js
+    regexp: "data\\.status\\.toLowerCase\\(\\) !== 'active'"
+    replace: "false"
+    backup: true

@@ -1,0 +1,25 @@
+# Packer (VyOS) local vars and artifacts
+local.pkrvars.hcl
+local-*.pkrvars.hcl
+.env
+.vm_name
+output
+output-*
+iso
+iso/*
+packer/vyos/output/
+packer/vyos/iso/
+*.checksum
+
+# Terraform state/plan
+.terraform/
+.terraform.lock.hcl
+*.tfstate
+*.tfstate.*
+*.tfvars
+*.tfplan
+plan.out
+
+# IDE/editor
+*.code-workspace
+dev/

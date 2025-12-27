@@ -1,0 +1,26 @@
+﻿---
+- name: Ensure sudo is installed
+  apt:
+    name: sudo
+    state: present
+
+- name: Create automation user
+  user:
+    name: "{{ proxmox.ansible_user.name }}"
+    shell: "{{ proxmox.ansible_user.shell | default('/bin/bash') }}"
+    create_home: true
+
+- name: Install SSH authorized keys for automation user
+  authorized_key:
+    user: "{{ proxmox.ansible_user.name }}"
+    key: "{{ item }}"
+  loop: "{{ proxmox.ssh_authorized_keys }}"
+
+- name: Allow automation user passwordless sudo
+  copy:
+    dest: "/etc/sudoers.d/{{ proxmox.ansible_user.name }}"
+    owner: root
+    group: root
+    mode: '0440'
+    content: |
+      {{ proxmox.ansible_user.name }} ALL=(ALL) NOPASSWD:ALL

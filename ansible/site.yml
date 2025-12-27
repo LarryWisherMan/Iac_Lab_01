@@ -1,0 +1,7 @@
+﻿- name: Proxmox Day-1 Configuration
+  hosts: all
+  become: true
+  roles:
+    - proxmox_subscription
+    - proxmox_base
+    - proxmox_ssh

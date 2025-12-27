@@ -1,0 +1,46 @@
+{
+  "name": "Proxmox IaC Dev",
+  "build": { "dockerfile": "Dockerfile", "context": "." },
+  "runArgs": [
+    "--privileged",
+    "--device=/dev/kvm",
+    "--network=host",
+    "--shm-size=2g"
+  ],
+  "remoteUser": "vscode",
+
+  "mounts": [
+    "source=${env:USERPROFILE}\\.ssh,target=/mnt/host-ssh,type=bind,consistency=cached,readonly",
+    "source=${env:USERPROFILE}\\.gitconfig,target=/mnt/host-gitconfig,type=bind,consistency=cached,readonly",
+    "source=${env:USERPROFILE}\\.config\\sops,target=/mnt/host-sops,type=bind,consistency=cached,readonly"
+  ],
+
+  "containerEnv": {
+    "ANSIBLE_FORCE_COLOR": "true",
+    "KVM_OK": "1"
+  },
+
+  "postCreateCommand": "/bin/bash -lc \"set -e; mkdir -p /home/vscode/.ssh /home/vscode/.config/sops; if [ -d /mnt/host-ssh ]; then cp -a /mnt/host-ssh/. /home/vscode/.ssh/ || true; fi; if [ -d /mnt/host-sops ]; then cp -a /mnt/host-sops/. /home/vscode/.config/sops/ || true; fi; if [ -f /mnt/host-gitconfig ] && [ ! -f /home/vscode/.gitconfig ]; then cp /mnt/host-gitconfig /home/vscode/.gitconfig; fi; chmod 700 /home/vscode/.ssh || true; find /home/vscode/.ssh -type f -exec chmod 600 {} + || true; git config --global --add safe.directory /workspaces/${containerWorkspaceFolderBasename}\"",
+
+  "customizations": {
+    "vscode": {
+      "extensions": [
+        "hashicorp.terraform",
+        "redhat.ansible",
+        "ms-azuretools.vscode-docker",
+        "ms-vscode.makefile-tools",
+        "redhat.vscode-yaml",
+        "ms-python.python",
+        "hashicorp.hcl"
+      ]
+    }
+  },
+
+  "portsAttributes": {
+  "5923": {
+    "label": "QEMU VNC",
+    "onAutoForward": "notify"
+  }
+}
+
+}
