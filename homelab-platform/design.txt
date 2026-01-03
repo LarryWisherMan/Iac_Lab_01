@@ -1,0 +1,267 @@
+ON-PREM PRIVATE CLOUD (PROXMOX) — AZURE LANDING ZONE–ALIGNED DESIGN
+=================================================================
+
+ADDRESS SPACE
+-------------
+On-Prem Supernet:        10.0.0.0/16
+Home / WAN Network:      192.168.68.0/22
+
+
+VLAN DEFINITIONS (SECURITY DOMAINS)
+----------------------------------
+
+VLAN 10  | HUB-SHARED
+CIDR     | 10.0.0.0/24
+Purpose  | Core hub transit, shared routing services
+Azure Eq | Hub VNet
+Notes    | No workloads live here; transit only
+
+VLAN 20  | MANAGEMENT
+CIDR     | 10.0.1.0/24
+Purpose  | Admin access, bastion, Terraform runners
+Azure Eq | Management VNet
+Access   | VPN → Allowed
+          App VLANs → Denied
+
+VLAN 30  | IDENTITY
+CIDR     | 10.0.2.0/24
+Purpose  | Active Directory, DNS, AAD Connect
+Azure Eq | Identity VNet
+Access   | Apps → DNS/AD only
+          Mgmt → Full
+
+VLAN 40  | APP-PROD
+CIDR     | 10.0.10.0/24
+Purpose  | Production workloads
+Azure Eq | Prod Spoke VNet
+Access   | Identity (DNS/AD) → Allowed
+          Mgmt → Denied by default
+
+VLAN 50  | APP-DEV
+CIDR     | 10.0.20.0/24
+Purpose  | Dev/Test workloads
+Azure Eq | Dev/Test Spoke VNet
+Access   | Identity → Allowed
+          Prod ↔ Dev → Denied
+
+VLAN 60  | DMZ
+CIDR     | 10.0.254.0/24
+Purpose  | Ingress, reverse proxy, exposed services
+Azure Eq | Perimeter VNet
+Access   | WAN → DMZ only
+          DMZ → Internal → Explicit only
+
+VLAN 99  | PLATFORM-INFRA
+CIDR     | 10.0.99.0/24
+Purpose  | Proxmox management, infra tooling
+Azure Eq | Platform Subscription
+Access   | VPN + Mgmt only
+
+
+VPN DESIGN (POINT-TO-SITE)
+-------------------------
+VPN Pool CIDR:           10.0.250.0/24
+Role:                    Admin access (human ingress)
+Azure Eq:                Azure P2S VPN Gateway
+
+Default Policy:
+- VPN → Management VLAN        ALLOWED
+- VPN → Identity VLAN          ALLOWED
+- VPN → Platform-Infra         ALLOWED
+- VPN → App VLANs              DENIED (unless explicit)
+
+
+VYOS INTERFACE LAYOUT
+--------------------
+eth0        | WAN (Home LAN)
+            | 192.168.68.x/22
+
+eth1        | Trunk to Proxmox (802.1Q)
+
+eth1.10     | 10.0.0.1/24    (Hub)
+eth1.20     | 10.0.1.1/24    (Management)
+eth1.30     | 10.0.2.1/24    (Identity)
+eth1.40     | 10.0.10.1/24   (App-Prod)
+eth1.50     | 10.0.20.1/24   (App-Dev)
+eth1.60     | 10.0.254.1/24  (DMZ)
+eth1.99     | 10.0.99.1/24   (Platform-Infra)
+
+Responsibilities:
+- VLAN termination
+- Inter-VLAN routing
+- Firewall policy
+- NAT to WAN
+- VPN (P2S, future S2S to Azure)
+
+
+PROXMOX NETWORKING
+-----------------
+vmbr0       | Home LAN / WAN
+            | Temporary break-glass only
+
+vmbr1       | VLAN-aware trunk to VyOS
+            | NO IPs
+            | NO routing
+            | Pure L2 fabric
+
+vmbr99      | Platform management bridge
+            | IP: 10.0.99.x/24
+            | NO gateway
+
+
+RESOURCE POOLS (GOVERNANCE)
+--------------------------
+platform    | Proxmox, VyOS, infra services
+identity    | AD, DNS, AAD Connect
+shared      | Bastion, automation, tooling
+app-prod    | Production workloads
+app-dev     | Dev/Test workloads
+
+(Azure Eq: Subscriptions / Management Groups)
+
+
+STORAGE LAYOUT (AUTHORITATIVE)
+------------------------------
+local-lvm:
+  Type: lvmthin
+  Purpose: All running VM disks
+  Content: images (VM disks)
+  Used by:
+    - Platform
+    - Identity
+    - Shared services
+    - App workloads
+  Notes:
+    - Thin-provisioned
+    - Snapshots allowed (short-lived only)
+    - No ISOs, templates, or backups
+
+local-dir:
+  Type: dir
+  Path: /var/lib/vz
+  Purpose: Artifact & configuration storage
+  Content:
+    - iso
+    - templates
+    - snippets
+    - import
+  Notes:
+    - Golden images live here
+    - IaC bootstrap data (cloud-init, unattend)
+
+pbs-backup (external):
+  Type: pbs (preferred) or nfs (temporary)
+  Purpose: Backups only
+  Content:
+    - backup
+  Notes:
+    - Deduplicated, encrypted, immutable
+    - No running workloads
+
+Free Space / Headroom:
+  Purpose:
+    - Thin pool growth
+    - Snapshot overhead
+    - Future expansion
+  Policy:
+    - Maintain ≥20% free at all times
+
+(Azure Eq: Managed Disks + Image Gallery + Recovery Vault)
+
+
+RBAC GROUPS
+-----------
+pve-admins          | Full platform control (Owner)
+pve-platform        | Infra operators (Contributor)
+pve-identity        | Identity admins
+pve-app-prod        | Prod app operators
+pve-app-dev         | Dev/Test operators
+pve-readonly        | Audit / read-only
+
+Rule:
+- Groups assigned to Resource Pools
+- No direct user → VM permissions
+- No per-VM permission sprawl
+
+
+ACCESS MODEL (FINAL STATE)
+--------------------------
+Home LAN → Internal Networks      DENIED
+VPN → Management / Platform       ALLOWED
+Apps → Identity (DNS/AD)          ALLOWED
+Apps ↔ Apps (Prod ↔ Dev)          DENIED
+Mgmt → Apps                       Explicit only
+
+Proxmox GUI:
+- Accessible ONLY via VPN or Mgmt VLAN
+- NOT exposed on Home LAN
+
+
+DESIGN INTENT
+-------------
+- Hub-and-spoke
+- Single routing brain (VyOS)
+- Proxmox = cloud fabric, not a router
+- Storage separation is logical, not physical
+- Templates + backups over snowflake VMs
+- IaC-first (Terraform-friendly)
+- Mirrors Azure Landing Zones exactly
+
+
+VM TEMPLATE & IMMUTABILITY POLICY
+--------------------------------
+Templates:
+- One Linux base template
+- One Windows base template
+- No domain join in templates
+- No application config in templates
+
+VMs:
+- Created ONLY from templates
+- No manual configuration drift
+- Rebuild preferred over repair
+
+Rationale:
+- Enables Terraform-driven lifecycle
+- Mirrors cloud image-based deployments
+
+
+NAMING & TAGGING STANDARD
+------------------------
+Naming Format:
+<env>-<zone>-<tier>-<role><nn>
+
+Tagging:
+- env
+- zone
+- tier
+- owner
+- lifecycle
+
+Rules:
+- All VMs must comply
+- No ad-hoc names
+- Tags required for automation and policy
+- Names must be globally unique and descriptive
+
+
+SSH & USER ACCESS MODEL
+----------------------
+Bootstrap Phase:
+- One platform-owned SSH keypair (onp-bootstrap)
+- One bootstrap user on Linux VMs
+- SSH key auth only; no passwords
+- Passwordless sudo allowed temporarily
+
+IaC Access:
+- Proxmox access via API tokens (no passwords)
+- VM access via automation SSH key
+
+Steady State:
+- Human access via VPN + AD-backed identity
+- Bastion-based admin access
+- Automation users are non-human and restricted
+
+Break-Glass:
+- One local Proxmox admin retained
+- Bootstrap SSH key stored securely and rotated

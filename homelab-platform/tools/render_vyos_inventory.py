@@ -26,7 +26,7 @@ def main():
     # Ansible will connect via discovered IP / SSH config
     INV_PATH.parent.mkdir(parents=True, exist_ok=True)
     INV_PATH.write_text(f"""[vyos]
-rtr-vyos-01 ansible_host=192.168.68.68
+rtr-vyos-01 ansible_host=192.168.68.64
 
 
 [vyos:vars]

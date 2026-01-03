@@ -113,6 +113,10 @@ tf-apply: render
 	@echo ">> Terraform apply (platform)"
 	terraform -chdir=$(TERRAFORM_DIR) apply
 
+tf-destroy: render
+	@echo ">> Terraform destroy (platform)"
+	terraform -chdir=$(TERRAFORM_DIR) destroy
+
 # ------------------------------
 # Day-2: VyOS VM lifecycle only
 # ------------------------------
