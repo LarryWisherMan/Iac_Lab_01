@@ -1,0 +1,194 @@
+platform:
+  name: homelab
+identity:
+  automation_user: platform-admin
+  ssh:
+    key_dir: platform/secrets/ssh
+    key_name: platform-admin
+    authorized_keys: []
+proxmox:
+  api_endpoint: https://192.168.68.59:8006/api2/json
+  node: pve-gen8-01
+  vm_storage: local-lvm
+network:
+  wan_bridge: vmbr0
+  trunk_bridge: vmbr1
+  supernet: 10.0.0.0/16
+  vlans:
+  - id: 10
+    name: mgmt
+    subnet: 10.0.10.0/24
+    gw: 10.0.10.1
+    dhcp_start: 10.0.10.50
+    dhcp_stop: 10.0.10.199
+  - id: 20
+    name: infra
+    subnet: 10.0.20.0/24
+    gw: 10.0.20.1
+    dhcp_start: 10.0.20.50
+    dhcp_stop: 10.0.20.199
+  - id: 30
+    name: app
+    subnet: 10.0.30.0/24
+    gw: 10.0.30.1
+    dhcp_start: 10.0.30.50
+    dhcp_stop: 10.0.30.199
+router:
+  vyos:
+    name: rtr-vyos-01
+    vmid: 101
+    cpu_cores: 2
+    memory_mb: 2048
+    template_vmid: 9000
+    ssh_from_wan_ip: 192.168.68.74
+    config:
+      interfaces:
+        ethernet:
+        - name: eth0
+          description: WAN
+          address: dhcp
+        - name: eth1
+          description: TRUNK
+        - name: eth1
+          vif: 10
+          description: MGMT
+          address: 10.0.10.1/24
+        - name: eth1
+          vif: 20
+          description: INFRA
+          address: 10.0.20.1/24
+        - name: eth1
+          vif: 30
+          description: APP
+          address: 10.0.30.1/24
+      dhcp_server:
+        shared_networks:
+        - name: MGMT
+          subnet: 10.0.10.0/24
+          subnet_id: 10
+          gateway: 10.0.10.1
+          dns:
+          - 10.0.10.1
+          range:
+            start: 10.0.10.50
+            stop: 10.0.10.199
+        - name: INFRA
+          subnet: 10.0.20.0/24
+          subnet_id: 20
+          gateway: 10.0.20.1
+          dns:
+          - 10.0.20.1
+          range:
+            start: 10.0.20.50
+            stop: 10.0.20.199
+        - name: APP
+          subnet: 10.0.30.0/24
+          subnet_id: 30
+          gateway: 10.0.30.1
+          dns:
+          - 10.0.30.1
+          range:
+            start: 10.0.30.50
+            stop: 10.0.30.199
+      nat:
+        source:
+        - rule: 100
+          description: Masquerade lab supernet
+          outbound_interface:
+            name: eth0
+          source:
+            address: 10.0.0.0/16
+          translation:
+            address: masquerade
+      firewall:
+        zones:
+        - name: WAN
+          interfaces:
+          - eth0
+        - name: MGMT
+          interfaces:
+          - eth1.10
+        - name: INFRA
+          interfaces:
+          - eth1.20
+        - name: APP
+          interfaces:
+          - eth1.30
+        - name: LOCAL
+          local: true
+        rulesets:
+        - name: WAN-TO-LOCAL-MGMT
+          default_action: drop
+          rules:
+          - id: 5
+            action: accept
+            protocol: all
+            source_address: 192.168.68.74
+        - name: MGMT-TO-LOCAL
+          default_action: drop
+          rules:
+          - id: 10
+            action: accept
+            protocol: tcp
+            destination_port: 22
+          - id: 20
+            action: accept
+            protocol: icmp
+        - name: BASE-STATE
+          default_action: drop
+          rules:
+          - id: 10
+            action: accept
+            state:
+              established: true
+              related: true
+        - name: WAN-TO-MGMT
+          default_action: drop
+          rules:
+          - id: 10
+            action: accept
+            protocol: tcp
+            destination_port: 22
+            source_address: 192.168.68.74
+        - name: LAN-TO-WAN
+          default_action: accept
+        - name: APP-TO-INFRA
+          default_action: drop
+          rules:
+          - id: 10
+            action: accept
+            protocol: tcp_udp
+            destination_port:
+            - 53
+            - 123
+        zone_policy:
+        - from: MGMT
+          to: LOCAL
+          ruleset: MGMT-TO-LOCAL
+        - from: MGMT
+          to: LOCAL
+          ruleset: BASE-STATE
+        - from: WAN
+          to: LOCAL
+          ruleset: WAN-TO-LOCAL-MGMT
+        - from: INFRA
+          to: LOCAL
+          ruleset: BASE-STATE
+        - from: APP
+          to: LOCAL
+          ruleset: BASE-STATE
+        - from: WAN
+          to: MGMT
+          ruleset: WAN-TO-MGMT
+        - from: MGMT
+          to: WAN
+          ruleset: LAN-TO-WAN
+        - from: INFRA
+          to: WAN
+          ruleset: LAN-TO-WAN
+        - from: APP
+          to: WAN
+          ruleset: LAN-TO-WAN
+        - from: APP
+          to: INFRA
+          ruleset: APP-TO-INFRA

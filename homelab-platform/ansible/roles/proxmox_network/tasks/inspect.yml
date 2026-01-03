@@ -1,0 +1,51 @@
+---
+- name: Gather network facts
+  setup:
+    gather_subset:
+      - network
+
+- name: Detect existing Linux bridges
+  set_fact:
+    proxmox_existing_bridges: >-
+      {{
+        ansible_interfaces
+        | select('match', '^vmbr')
+        | list
+      }}
+
+- name: Detect management interface
+  set_fact:
+    proxmox_mgmt_interface: "{{ ansible_default_ipv4.interface }}"
+    proxmox_mgmt_ip: "{{ ansible_default_ipv4.address }}"
+
+- name: Detect physical NICs (non-bridge)
+  set_fact:
+    proxmox_physical_nics: >-
+      {{
+        ansible_interfaces
+        | reject('match', '^vmbr')
+        | reject('match', '^lo')
+        | list
+      }}
+
+- name: Check if trunk bridge is VLAN-aware
+  command: "bridge vlan show"
+  register: bridge_vlan_output
+  changed_when: false
+
+- name: Detect VLAN-aware state for trunk bridge
+  set_fact:
+    proxmox_trunk_vlan_aware: "{{ proxmox_trunk_bridge in bridge_vlan_output.stdout }}"
+
+- name: Proxmox network inspection summary
+  debug:
+    msg:
+      current_state:
+        management_interface: "{{ proxmox_mgmt_interface }}"
+        management_ip: "{{ proxmox_mgmt_ip }}"
+        existing_bridges: "{{ proxmox_existing_bridges }}"
+        physical_nics: "{{ proxmox_physical_nics }}"
+        vlan_aware_detected: "{{ proxmox_trunk_vlan_aware | default(false) }}"
+      desired_state:
+        trunk_bridge: "{{ proxmox_trunk_bridge }}"
+        vlan_aware: true

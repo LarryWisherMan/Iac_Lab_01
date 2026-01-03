@@ -1,0 +1,20 @@
+---
+# roles/vyos/tasks/normalize.yml
+- name: Build VyOS VLAN fact list
+  set_fact:
+    vyos_vlans: "{{ (vyos_vlans | default([])) + [ item | combine({'gateway': item.gw, 'dhcp': {'start': item.dhcp_start, 'stop': item.dhcp_stop}}) ] }}"
+  loop: "{{ network.vlans }}"
+  loop_control:
+    label: "VLAN {{ item.id }} ({{ item.name }})"
+  when: network.vlans is defined
+
+- name: Normalize VyOS configuration from platform network intent
+  set_fact:
+    vyos_config:
+      wan:
+        interface: "{{ vyos_wan_interface_default }}"
+        address: dhcp
+      trunk:
+        interface: "{{ vyos_trunk_interface_default }}"
+      supernet: "{{ network.supernet }}"
+      vlans: "{{ vyos_vlans | default([]) }}"

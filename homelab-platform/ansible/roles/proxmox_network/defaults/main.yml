@@ -1,0 +1,5 @@
+# Desired trunk bridge name (from platform.yml)
+proxmox_trunk_bridge: "{{ network.trunk_bridge }}"
+
+# Explicit opt-in to allow mutations
+apply_networking: false

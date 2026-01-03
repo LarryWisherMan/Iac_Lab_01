@@ -1,0 +1,5 @@
+platform/secrets/ssh/*
+!platform/secrets/ssh/*.pub
+platform/secrets/*.pass
+.vault-password
+terraform/platform/creds.auto.tfvars

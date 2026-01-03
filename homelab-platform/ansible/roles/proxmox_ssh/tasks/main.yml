@@ -1,0 +1,91 @@
+---
+- name: Ensure SSH key directory exists (controller)
+  delegate_to: localhost
+  become: false
+  run_once: true
+  file:
+    path: "{{ proxmox_ssh_key_dir }}"
+    state: directory
+    mode: "0700"
+    recurse: true
+
+- name: Generate SSH keypair if none provided (controller-safe)
+  delegate_to: localhost
+  become: false
+  run_once: true
+  command: >
+    ssh-keygen -t ed25519
+    -f {{ proxmox_ssh_key_dir }}/{{ proxmox_ssh_key_name }}
+    -N ""
+  args:
+    creates: "{{ proxmox_ssh_key_dir }}/{{ proxmox_ssh_key_name }}"
+  when: proxmox_authorized_keys | length == 0
+
+
+- name: Set permissions on generated SSH private key
+  delegate_to: localhost
+  become: false
+  run_once: true
+  file:
+    path: "{{ proxmox_ssh_key_dir }}/{{ proxmox_ssh_key_name }}"
+    mode: "0600"
+    unsafe_writes: true
+  when: proxmox_authorized_keys | length == 0
+
+- name: Set permissions on generated SSH public key
+  delegate_to: localhost
+  become: false
+  run_once: true
+  file:
+    path: "{{ proxmox_ssh_key_dir }}/{{ proxmox_ssh_key_name }}.pub"
+    mode: "0644"
+    unsafe_writes: true
+  when: proxmox_authorized_keys | length == 0
+
+- name: Load generated SSH public key
+  delegate_to: localhost
+  run_once: true
+  slurp:
+    src: "{{ proxmox_ssh_key_dir }}/{{ proxmox_ssh_key_name }}.pub"
+  register: generated_ssh_pubkey
+  when: proxmox_authorized_keys | length == 0
+
+- name: Set effective authorized keys
+  run_once: true
+  set_fact:
+    effective_authorized_keys: >-
+      {{
+        proxmox_authorized_keys
+        if proxmox_authorized_keys | length > 0
+        else [ generated_ssh_pubkey.content | b64decode | trim ]
+      }}
+
+- name: Ensure automation user exists
+  user:
+    name: "{{ proxmox_automation_user }}"
+    shell: /bin/bash
+    groups: sudo
+    append: true
+    state: present
+
+- name: Ensure SSH authorized keys for root
+  authorized_key:
+    user: root
+    key: "{{ item }}"
+    state: present
+  loop: "{{ effective_authorized_keys }}"
+
+- name: Ensure SSH authorized keys for automation user
+  authorized_key:
+    user: "{{ proxmox_automation_user }}"
+    key: "{{ item }}"
+    state: present
+  loop: "{{ effective_authorized_keys }}"
+
+- name: Ensure passwordless sudo for automation user
+  copy:
+    dest: "/etc/sudoers.d/{{ proxmox_automation_user }}"
+    content: "{{ proxmox_automation_user }} ALL=(ALL) NOPASSWD:ALL\n"
+    owner: root
+    group: root
+    mode: '0440'

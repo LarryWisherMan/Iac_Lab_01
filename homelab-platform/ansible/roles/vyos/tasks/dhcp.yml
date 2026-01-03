@@ -1,0 +1,12 @@
+---
+- name: Configure DHCP shared networks
+  vyos.vyos.vyos_config:
+    lines:
+      - "set service dhcp-server shared-network-name {{ item.name }} subnet {{ item.subnet }} subnet-id {{ item.subnet_id }}"
+      - "set service dhcp-server shared-network-name {{ item.name }} subnet {{ item.subnet }} option default-router {{ item.gateway }}"
+      - "set service dhcp-server shared-network-name {{ item.name }} subnet {{ item.subnet }} option name-server {{ item.dns | join(',') }}"
+      - "set service dhcp-server shared-network-name {{ item.name }} subnet {{ item.subnet }} range 0 start {{ item.range.start }}"
+      - "set service dhcp-server shared-network-name {{ item.name }} subnet {{ item.subnet }} range 0 stop {{ item.range.stop }}"
+  loop: "{{ dhcp_config.shared_networks }}"
+  loop_control:
+    label: "DHCP {{ item.name }}"

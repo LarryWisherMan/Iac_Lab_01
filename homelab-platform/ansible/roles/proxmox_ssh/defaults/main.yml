@@ -1,0 +1,5 @@
+proxmox_automation_user: "{{ identity.automation_user | default('platform-admin') }}"
+proxmox_authorized_keys: "{{ identity.ssh.authorized_keys | default([]) }}"
+
+proxmox_ssh_key_dir: "{{ lookup('env', 'PWD') }}/platform/secrets/ssh"
+proxmox_ssh_key_name: "{{ proxmox_automation_user }}"

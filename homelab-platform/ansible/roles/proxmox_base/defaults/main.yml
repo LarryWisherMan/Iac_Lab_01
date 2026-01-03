@@ -1,0 +1,10 @@
+proxmox_base_packages:
+  - vim
+  - curl
+  - git
+  - htop
+  - ca-certificates
+  - gnupg
+  - jq
+
+proxmox_timezone: "America/Los_Angeles"

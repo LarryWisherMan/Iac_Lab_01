@@ -1,0 +1,40 @@
+---
+- name: Disable Proxmox enterprise repository (Deb822)
+  copy:
+    dest: /etc/apt/sources.list.d/pve-enterprise.sources
+    owner: root
+    group: root
+    mode: "0644"
+    content: |
+      # Disabled by Day-1 automation
+      # Enterprise repo requires paid subscription
+      # Types: deb
+      # URIs: https://enterprise.proxmox.com/debian/pve
+      # Suites: trixie
+      # Components: pve-enterprise
+  notify: apt update
+
+- name: Configure Proxmox no-subscription repository (Deb822)
+  copy:
+    dest: /etc/apt/sources.list.d/pve-no-subscription.sources
+    owner: root
+    group: root
+    mode: "0644"
+    content: |
+      Types: deb
+      URIs: http://download.proxmox.com/debian/pve
+      Suites: trixie
+      Components: pve-no-subscription
+      Architectures: amd64
+  notify: apt update
+
+- name: Remove legacy Proxmox repo files (.list)
+  file:
+    path: "{{ item }}"
+    state: absent
+  loop:
+    - /etc/apt/sources.list.d/pve-no-subscription.list
+    - /etc/apt/sources.list.d/pve-enterprise.list
+    - /etc/apt/sources.list.d/pve-install-repo.list
+  ignore_errors: true
+  notify: apt update

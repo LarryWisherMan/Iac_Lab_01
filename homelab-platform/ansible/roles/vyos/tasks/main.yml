@@ -1,0 +1,15 @@
+- include_tasks: interfaces.yml
+  vars:
+    vyos_interfaces: "{{ router.vyos.config.interfaces }}"
+
+- include_tasks: dhcp.yml
+  vars:
+    dhcp_config: "{{ router.vyos.config.dhcp_server }}"
+
+- include_tasks: nat.yml
+  vars:
+    nat_config: "{{ router.vyos.config.nat }}"
+
+- include_tasks: firewall.yml
+  vars:
+    firewall_config: "{{ router.vyos.config.firewall }}"

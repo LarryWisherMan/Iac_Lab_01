@@ -1,0 +1,3 @@
+---
+- name: Configure Proxmox APT repositories
+  import_tasks: repos.yml

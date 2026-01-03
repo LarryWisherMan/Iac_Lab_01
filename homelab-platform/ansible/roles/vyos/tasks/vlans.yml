@@ -1,0 +1,25 @@
+---
+- name: Configure VLAN subinterfaces
+  vyos.vyos.vyos_interfaces:
+    config:
+      - name: "{{ vyos_config.trunk.interface }}"
+        vifs:
+          - vlan_id: "{{ item.id }}"
+            description: "{{ item.name | upper }}"
+    state: merged
+  loop: "{{ vyos_config.vlans }}"
+  loop_control:
+    label: "VLAN {{ item.id }} ({{ item.name }})"
+
+- name: Configure VLAN interface addresses
+  vyos.vyos.vyos_l3_interfaces:
+    config:
+      - name: "{{ vyos_config.trunk.interface }}"
+        vifs:
+          - vlan_id: "{{ item.id }}"
+            ipv4:
+              - address: "{{ item.gateway }}/{{ item.subnet.split('/')[1] }}"
+    state: merged
+  loop: "{{ vyos_config.vlans }}"
+  loop_control:
+    label: "VLAN {{ item.id }} ({{ item.name }})"

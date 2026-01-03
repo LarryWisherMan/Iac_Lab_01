@@ -1,0 +1,142 @@
+---
+- name: Configure global firewall state policies
+  vyos.vyos.vyos_config:
+    lines:
+      - "set firewall global-options state-policy established action accept"
+      - "set firewall global-options state-policy related action accept"
+      - "set firewall global-options state-policy invalid action drop"
+
+###############################################################################
+# 1. Firewall rule sets (containers)
+###############################################################################
+
+- name: Configure firewall rule sets (base)
+  vyos.vyos.vyos_config:
+    lines:
+      - "set firewall ipv4 name {{ item.name }} default-action {{ item.default_action }}"
+  loop: "{{ firewall_config.rulesets }}"
+  loop_control:
+    label: "Ruleset {{ item.name }}"
+
+###############################################################################
+# 2. Firewall rule actions (required)
+###############################################################################
+
+- name: Configure firewall rule actions
+  vyos.vyos.vyos_config:
+    lines:
+      - "set firewall ipv4 name {{ rs.name }} rule {{ rule.id }} action {{ rule.action }}"
+  loop: "{{ firewall_config.rulesets | subelements('rules', skip_missing=True) }}"
+  loop_control:
+    loop_var: rs_rule
+    label: "{{ rs_rule.0.name }} rule {{ rs_rule.1.id }}"
+  vars:
+    rs: "{{ rs_rule.0 }}"
+    rule: "{{ rs_rule.1 }}"
+
+###############################################################################
+# 3. Firewall rule protocol (optional)
+###############################################################################
+
+- name: Configure firewall rule protocol
+  vyos.vyos.vyos_config:
+    lines:
+      - "set firewall ipv4 name {{ rs.name }} rule {{ rule.id }} protocol {{ rule.protocol }}"
+  loop: "{{ firewall_config.rulesets | subelements('rules', skip_missing=True) }}"
+  when: rule.protocol is defined
+  vars:
+    rs: "{{ item.0 }}"
+    rule: "{{ item.1 }}"
+
+###############################################################################
+# 4. Firewall rule destination ports (optional)
+###############################################################################
+
+- name: Configure firewall rule destination ports
+  vyos.vyos.vyos_config:
+    lines:
+      - >-
+        set firewall ipv4 name {{ rs.name }} rule {{ rule.id }}
+        destination port
+        {{ rule.destination_port | join(',') if rule.destination_port is iterable else rule.destination_port }}
+  loop: "{{ firewall_config.rulesets | subelements('rules', skip_missing=True) }}"
+  when: rule.destination_port is defined
+  vars:
+    rs: "{{ item.0 }}"
+    rule: "{{ item.1 }}"
+
+###############################################################################
+# 5. Firewall rule source address (optional)
+###############################################################################
+
+- name: Configure firewall rule source address
+  vyos.vyos.vyos_config:
+    lines:
+      - "set firewall ipv4 name {{ rs.name }} rule {{ rule.id }} source address {{ rule.source_address }}"
+  loop: "{{ firewall_config.rulesets | subelements('rules', skip_missing=True) }}"
+  when: rule.source_address is defined
+  vars:
+    rs: "{{ item.0 }}"
+    rule: "{{ item.1 }}"
+
+###############################################################################
+# 6. Firewall rule state (optional)
+###############################################################################
+
+- name: Configure firewall rule state (established)
+  vyos.vyos.vyos_config:
+    lines:
+      - "set firewall ipv4 name {{ rs.name }} rule {{ rule.id }} state established"
+  loop: "{{ firewall_config.rulesets | subelements('rules', skip_missing=True) }}"
+  when:
+    - rule.state is defined
+    - rule.state.established | default(false)
+  vars:
+    rs: "{{ item.0 }}"
+    rule: "{{ item.1 }}"
+
+- name: Configure firewall rule state (related)
+  vyos.vyos.vyos_config:
+    lines:
+      - "set firewall ipv4 name {{ rs.name }} rule {{ rule.id }} state related"
+  loop: "{{ firewall_config.rulesets | subelements('rules', skip_missing=True) }}"
+  when:
+    - rule.state is defined
+    - rule.state.related | default(false)
+  vars:
+    rs: "{{ item.0 }}"
+    rule: "{{ item.1 }}"
+
+###############################################################################
+# 7. Firewall zones (VyOS-safe, atomic)
+###############################################################################
+
+- name: Configure firewall zones (atomic)
+  vyos.vyos.vyos_config:
+    lines: |
+      {% for zone in firewall_config.zones %}
+      set firewall zone {{ zone.name }}
+      set firewall zone {{ zone.name }} default-action {{ zone.default_action | default('drop') }}
+      {% if zone.description is defined %}
+      set firewall zone {{ zone.name }} description '{{ zone.description }}'
+      {% endif %}
+      {% if not (zone.local | default(false)) %}
+      {% for iface in zone.interfaces | default([]) %}
+      set firewall zone {{ zone.name }} member interface {{ iface }}
+      {% endfor %}
+      {% endif %}
+      {% if zone.local | default(false) %}
+      set firewall zone {{ zone.name }} local-zone
+      {% endif %}
+      {% endfor %}
+
+###############################################################################
+# 8. Firewall zone bindings (atomic)
+###############################################################################
+
+- name: Configure firewall zone bindings
+  vyos.vyos.vyos_config:
+    lines: |
+      {% for policy in firewall_config.zone_policy %}
+      set firewall zone {{ policy.to }} from {{ policy.from }} firewall name {{ policy.ruleset }}
+      {% endfor %}

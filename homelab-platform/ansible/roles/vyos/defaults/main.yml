@@ -1,0 +1,8 @@
+---
+vyos_commit: true
+vyos_save: true
+
+# Interface order defaults (can be overridden later if needed)
+vyos_wan_interface_default: eth0
+vyos_trunk_interface_default: eth1
+ansible_ssh_private_key_file: "{{ lookup('env','PWD') }}/{{ identity.ssh.key_dir }}/{{ identity.ssh.key_name }}"

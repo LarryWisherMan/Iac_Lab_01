@@ -1,0 +1,32 @@
+---
+- name: Configure ethernet interfaces
+  vyos.vyos.vyos_interfaces:
+    config:
+      - name: "{{ item.name }}"
+        description: "{{ item.description | default(omit) }}"
+        vifs: >-
+          {{
+            item.vif is defined
+            | ternary(
+                [{
+                  'vlan_id': item.vif,
+                  'description': item.description | default(omit)
+                }],
+                omit
+              )
+          }}
+    state: merged
+  loop: "{{ vyos_interfaces.ethernet }}"
+  when: item.vif is not defined
+
+- name: Configure VLAN interfaces (L3)
+  vyos.vyos.vyos_l3_interfaces:
+    config:
+      - name: "{{ item.name }}"
+        vifs:
+          - vlan_id: "{{ item.vif }}"
+            ipv4:
+              - address: "{{ item.address }}"
+    state: merged
+  loop: "{{ vyos_interfaces.ethernet }}"
+  when: item.vif is defined

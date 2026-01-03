@@ -1,0 +1,11 @@
+---
+- name: Configure source NAT rules
+  vyos.vyos.vyos_config:
+    lines:
+      - "set nat source rule {{ item.rule }} description '{{ item.description }}'"
+      - "set nat source rule {{ item.rule }} outbound-interface name {{ item.outbound_interface.name }}"
+      - "set nat source rule {{ item.rule }} source address {{ item.source.address }}"
+      - "set nat source rule {{ item.rule }} translation address {{ item.translation.address }}"
+  loop: "{{ nat_config.source }}"
+  loop_control:
+    label: "NAT rule {{ item.rule }}"

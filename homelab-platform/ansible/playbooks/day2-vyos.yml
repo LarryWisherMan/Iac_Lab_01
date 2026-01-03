@@ -1,0 +1,15 @@
+---
+- name: Day-2 VyOS configuration
+  hosts: vyos
+  gather_facts: false
+  serial: 1
+
+  vars:
+    ansible_command_timeout: 180
+
+  vars_files:
+    - ../group_vars/all.yml
+    - ../../platform/ansibleCreds.yml
+
+  roles:
+    - vyos

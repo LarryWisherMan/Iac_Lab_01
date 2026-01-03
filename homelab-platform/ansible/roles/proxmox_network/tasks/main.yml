@@ -1,0 +1,21 @@
+---
+- name: Run network inspection (read-only)
+  import_tasks: inspect.yml
+
+- name: Assert trunk bridge exists
+  assert:
+    that:
+      - proxmox_trunk_bridge in proxmox_existing_bridges
+    fail_msg: "Trunk bridge {{ proxmox_trunk_bridge }} does not exist"
+
+- name: Assert management is on trunk bridge
+  assert:
+    that:
+      - proxmox_mgmt_interface == proxmox_trunk_bridge
+    fail_msg: "Management is not on {{ proxmox_trunk_bridge }}"
+
+- name: Assert trunk bridge is VLAN-aware
+  assert:
+    that:
+      - proxmox_trunk_vlan_aware | bool
+    fail_msg: "Trunk bridge {{ proxmox_trunk_bridge }} is not VLAN-aware"

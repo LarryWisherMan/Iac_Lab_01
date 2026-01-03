@@ -1,0 +1,32 @@
+---
+- name: Ensure base packages are installed
+  apt:
+    name: "{{ proxmox_base_packages }}"
+    state: present
+    update_cache: true
+
+- name: Set system timezone
+  timezone:
+    name: "{{ proxmox_timezone }}"
+
+- name: Ensure chrony is installed
+  apt:
+    name: chrony
+    state: present
+
+- name: Ensure chrony is enabled and running
+  service:
+    name: chrony
+    enabled: true
+    state: started
+
+- name: Ensure correct locale is generated
+  locale_gen:
+    name: en_US.UTF-8
+    state: present
+
+- name: Set default locale
+  lineinfile:
+    path: /etc/default/locale
+    regexp: '^LANG='
+    line: 'LANG=en_US.UTF-8'
