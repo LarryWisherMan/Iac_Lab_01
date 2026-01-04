@@ -23,3 +23,20 @@ plan.out
 # IDE/editor
 *.code-workspace
 dev/
+
+
+# Platform secrets (keep these out of Git)
+Platform/platform/
+Platform/platform/secrets/
+Platform/platform/**/id_*           # SSH private keys
+Platform/platform/**/*.key
+Platform/platform/**/*.pem
+Platform/platform/**/*.pfx
+Platform/platform/**/.env
+Platform/platform/**/vault.yml      # if not encrypted
+
+# Packer artifacts
+Packer/images/**/*.qcow2
+Packer/images/**/*.img
+Packer/images/**/output/
+Packer/images/**/iso/

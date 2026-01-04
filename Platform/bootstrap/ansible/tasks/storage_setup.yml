@@ -1,0 +1,11 @@
+---
+- name: "Configure 'local-lvm' (VM Disks Only)"
+  # Strictly for raw disk images and containers.
+  command: "pvesm set local-lvm --content images,rootdir"
+  changed_when: false
+
+- name: "Configure 'local' as 'local-dir' (Artifacts & Imports)"
+  # ISOs, Templates, Snippets, and Imports (OVF/OVA)
+  command: "pvesm set local --content iso,vztmpl,snippets,import"
+  changed_when: false
+# REMOVED: The task to set --path, as it is immutable and defaults to /var/lib/vz anyway.

@@ -1,0 +1,4 @@
+---
+- name: Reload Networking
+  command: ifreload -a
+  listen: "Reload Networking"

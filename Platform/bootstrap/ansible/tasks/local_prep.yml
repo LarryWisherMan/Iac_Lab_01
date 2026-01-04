@@ -1,0 +1,29 @@
+---
+- name: Ensure secret directories exist
+  file:
+    path: "{{ item }}"
+    state: directory
+    mode: "0700"
+  loop:
+    - "{{ paths.ssh_secrets }}"
+    - "{{ paths.terraform_layer1 }}"
+
+- name: Generate SSH Keypair (Locally)
+  command: >
+    ssh-keygen -t ed25519
+    -C "{{ automation_user }}@{{ lab_domain }}"
+    -f "{{ paths.ssh_secrets }}/{{ ssh_key_name }}"
+    -N ""
+  args:
+    creates: "{{ paths.ssh_secrets }}/{{ ssh_key_name }}"
+
+# ADD THIS DEBUG TASK
+- name: Check if public key exists
+  stat:
+    path: "{{ paths.ssh_secrets }}/{{ ssh_key_name }}.pub"
+  register: pub_key_check
+
+- name: Fail if key is missing
+  fail:
+    msg: "Key was not created at {{ paths.ssh_secrets }}/{{ ssh_key_name }}.pub"
+  when: not pub_key_check.stat.exists

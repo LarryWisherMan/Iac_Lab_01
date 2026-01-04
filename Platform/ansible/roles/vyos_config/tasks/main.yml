@@ -1,0 +1,44 @@
+---
+# ------------------------------------------------------------------
+# TASK PHASE 0: GATHER FACTS
+# ------------------------------------------------------------------
+- name: "Gather VyOS Facts"
+  vyos.vyos.vyos_facts:
+    gather_subset: all
+
+# ------------------------------------------------------------------
+# TASK PHASE 1: DYNAMIC DISCOVERY (SANITIZED)
+# ------------------------------------------------------------------
+- name: "Map WAN MAC ({{ tf_wan_mac }}) to Interface Name"
+  set_fact:
+    # Logic: Regex search -> Get List -> Get First -> Force String -> Trim Whitespace
+    vyos_wan_interface: >-
+      {{
+        ansible_facts.net_config[0]
+        | regex_search("set interfaces ethernet (eth[0-9]+) hw-id '" + tf_wan_mac | lower + "'", '\1')
+        | first | string | trim
+      }}
+
+- name: "Map LAN MAC ({{ tf_lan_mac }}) to Interface Name"
+  set_fact:
+    vyos_lan_interface: >-
+      {{
+        ansible_facts.net_config[0]
+        | regex_search("set interfaces ethernet (eth[0-9]+) hw-id '" + tf_lan_mac | lower + "'", '\1')
+        | first | string | trim
+      }}
+
+- name: "Debug: Inspect Interface Names (Check for Brackets/Quotes)"
+  debug:
+    msg:
+      - "WAN Raw: >{{ vyos_wan_interface }}<"
+      - "LAN Raw: >{{ vyos_lan_interface }}<"
+
+# ------------------------------------------------------------------
+# TASK PHASE 2: APPLY CONFIGURATION
+# ------------------------------------------------------------------
+- name: Render and Push VyOS Configuration
+  vyos_config:
+    src: vyos_config.j2
+    match: none
+    save: yes

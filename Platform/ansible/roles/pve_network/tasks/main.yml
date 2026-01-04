@@ -1,0 +1,18 @@
+---
+- name: "Configure Management VLAN Interface (vmbr1.99)"
+  blockinfile:
+    path: /etc/network/interfaces
+    marker: "# {mark} ANSIBLE MANAGED BLOCK: MANAGEMENT VLAN"
+    block: |
+      auto vmbr1.99
+      iface vmbr1.99 inet static
+          address 10.0.99.2/24
+          # Gateway is intentionally omitted to prevent routing conflicts
+          # with the existing main management interface.
+  notify: Reload Networking
+
+- name: "Ensure ifupdown2 is installed (required for reloading without reboot)"
+  apt:
+    name: ifupdown2
+    state: present
+    update_cache: yes

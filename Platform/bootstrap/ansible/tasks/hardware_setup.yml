@@ -1,0 +1,37 @@
+---
+# tasks/hardware_setup.yml
+
+# --- CPU MICROCODE ---
+- name: Install Intel Microcode
+  apt:
+    name: intel-microcode
+    state: present
+    update_cache: yes
+
+# --- IOMMU / PASSTHROUGH ---
+- name: Enable IOMMU in GRUB
+  lineinfile:
+    path: /etc/default/grub
+    regexp: "^GRUB_CMDLINE_LINUX_DEFAULT="
+    # Adds intel_iommu=on to the existing default line
+    line: 'GRUB_CMDLINE_LINUX_DEFAULT="quiet intel_iommu=on iommu=pt"'
+  when: enable_iommu | bool
+  notify: Update GRUB
+
+- name: Add VFIO Modules
+  lineinfile:
+    path: /etc/modules
+    line: "{{ item }}"
+  loop: "{{ kernel_modules }}"
+  when: enable_iommu | bool
+  notify: Update Initramfs
+
+# --- UI TWEAKS ---
+- name: Remove 'No Valid Subscription' Login Popup
+  # This uses a regex to patch the JS file. It's safe-ish, but check after updates.
+  replace:
+    path: /usr/share/javascript/proxmox-widget-toolkit/proxmoxlib.js
+    regexp: 'if \(res === null \|\| res === undefined \|\| !res \|\| res\n\t\t\t\.data\.status\.toLowerCase\(\) !== .active.\) \{'
+    replace: "if (false) {"
+    backup: yes
+  notify: Restart PVE Proxy

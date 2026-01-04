@@ -1,0 +1,9 @@
+---
+- name: Configure Proxmox Host Network
+  hosts: pve-01
+  gather_facts: yes
+
+  vars_files:
+    - "../inventory/group_vars/proxmox.yml"
+  roles:
+    - pve_network

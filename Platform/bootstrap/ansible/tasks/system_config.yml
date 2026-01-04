@@ -1,0 +1,102 @@
+---
+# ==============================================================================
+# 1. TIMEZONE & LOCALE
+# ==============================================================================
+- name: Set Timezone
+  timezone:
+    name: "{{ system_timezone }}"
+
+- name: Generate Locale
+  locale_gen:
+    name: "en_US.UTF-8"
+    state: present
+
+# ==============================================================================
+# 2. CLEANUP CONFLICTS
+# ==============================================================================
+- name: Remove conflicting repo files
+  file:
+    path: "{{ item }}"
+    state: absent
+  loop:
+    - /etc/apt/sources.list.d/pve-enterprise.list
+    - /etc/apt/sources.list.d/pve-no-subscription.list
+    - /etc/apt/sources.list.d/ceph.list
+    - /etc/apt/sources.list.d/pve-install-repo.list
+    - /etc/apt/sources.list.d/proxmox.sources
+    - /etc/apt/sources.list.d/ceph-squid.list
+
+# ==============================================================================
+# 3. REPOSITORY CONFIGURATION (Deb822 Modern Format)
+# ==============================================================================
+- name: Configure Proxmox No-Subscription Repo
+  copy:
+    dest: /etc/apt/sources.list.d/pve-no-subscription.sources
+    owner: root
+    group: root
+    mode: "0644"
+    content: |
+      Types: deb
+      URIs: http://download.proxmox.com/debian/pve
+      Suites: {{ pve_release_codename }}
+      Components: pve-no-subscription
+      Architectures: amd64
+
+- name: Configure Ceph Repo
+  copy:
+    dest: /etc/apt/sources.list.d/ceph.sources
+    owner: root
+    group: root
+    mode: "0644"
+    content: |
+      Types: deb
+      URIs: http://download.proxmox.com/debian/{{ ceph_codename }}
+      Suites: {{ pve_release_codename }}
+      Components: no-subscription
+      Architectures: amd64
+
+- name: Disable Enterprise Repo (Explicitly)
+  copy:
+    dest: /etc/apt/sources.list.d/pve-enterprise.sources
+    owner: root
+    group: root
+    mode: "0644"
+    content: |
+      # DISABLED by Automation
+      # Types: deb
+      # URIs: https://enterprise.proxmox.com/debian/pve
+      # Suites: {{ pve_release_codename }}
+      # Components: pve-enterprise
+      # Architectures: amd64
+
+# ==============================================================================
+# 3. CLEANUP LEGACY CONFIGS
+# ==============================================================================
+- name: Remove legacy .list files to prevent duplicates
+  file:
+    path: "{{ item }}"
+    state: absent
+  loop:
+    - /etc/apt/sources.list.d/pve-enterprise.list
+    - /etc/apt/sources.list.d/pve-no-subscription.list
+    - /etc/apt/sources.list.d/ceph.list
+    - /etc/apt/sources.list.d/pve-install-repo.list
+
+# ==============================================================================
+# 4. SYSTEM UPDATES & PACKAGES
+# ==============================================================================
+- name: Update Apt Cache
+  apt:
+    update_cache: yes
+    cache_valid_time: 0 # Force update due to repo changes
+
+- name: Full Distribution Upgrade
+  # Critical for Trixie/Bleeding edge to ensure kernel/hypervisor are matched
+  apt:
+    upgrade: dist
+    autoremove: yes
+
+- name: Install Base Packages
+  apt:
+    name: "{{ base_packages }}"
+    state: present

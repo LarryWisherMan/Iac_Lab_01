@@ -1,0 +1,123 @@
+# ==============================================================================
+# 0. SAFETY SWITCHES (Feature Flags)
+# ==============================================================================
+# Set to 'true' only when you want to modify GRUB, IOMMU, or Microcode.
+configure_hardware: false
+
+# Set to 'true' if you allow the playbook to reboot the host automatically.
+allow_reboot: false
+
+# ==============================================================================
+# 1. REPOSITORY LAYOUT
+# ==============================================================================
+# We calculate the root of the git repo relative to this playbook.
+repo_root: "{{ playbook_dir | dirname | dirname }}"
+
+paths:
+  ssh_secrets: "{{ repo_root }}/platform/secrets/ssh"
+  terraform_layer1: "{{ repo_root }}/terraform/1-platform"
+
+# ==============================================================================
+# 2. IDENTITY & ACCESS
+# ==============================================================================
+automation_user: platform-admin
+ssh_key_name: platform-admin
+lab_domain: homelab.local
+
+# Indirection for Secrets (Vault Mapping)
+# This maps the logical variable to the encrypted vault variable
+automation_user_pass_hash: "{{ vault_platform_admin_password_hash }}"
+
+# ==============================================================================
+# 3. PROXMOX CONNECTION
+# ==============================================================================
+# Dynamic API URL: Uses the IP from inventory/hosts.ini automatically
+pve_api_url: "https://{{ ansible_host | default(inventory_hostname) }}:8006/api2/json"
+
+# ==============================================================================
+# 4. SYSTEM CONFIG (Proxmox VE 9 / Debian Trixie)
+# ==============================================================================
+system_timezone: "America/Los_Angeles"
+
+# Target Release: debian 14 (Trixie) for Proxmox VE 9
+pve_release_codename: "trixie"
+
+# Target Ceph Release for Proxmox VE 9
+ceph_codename: "ceph-squid"
+
+base_packages:
+  - vim
+  - htop
+  - curl
+  - git
+  - tmux
+  - tree
+  - unzip
+  - sudo
+
+# ==============================================================================
+# 5. NETWORK INFRASTRUCTURE
+# ==============================================================================
+
+# --- GLOBAL HOST DNS ---
+pve_dns_servers: "1.1.1.1 8.8.8.8"
+pve_dns_search: "homelab.local"
+
+# --- PHYSICAL HARDWARE LAYER (HP Gen 8) ---
+pve_physical_nics:
+  # The Active WAN Uplink
+  - name: eno1
+    mtu: 1500
+    comment: "Built-in Port 1 - Connected to WAN/Router"
+
+  # The Unused Ports (Defined as 'manual' to keep them clean)
+  - name: eno2
+    mtu: 1500
+    comment: "Built-in Port 2"
+  - name: eno3
+    mtu: 1500
+    comment: "Built-in Port 3"
+  - name: eno4
+    mtu: 1500
+    comment: "Built-in Port 4 (iLO Shared?)"
+
+  # The Add-in Card (ens...)
+  - name: ens1f0
+    mtu: 1500
+    comment: "Quad Card Port 1"
+  - name: ens1f1
+    mtu: 1500
+    comment: "Quad Card Port 2"
+  - name: ens1f2
+    mtu: 1500
+    comment: "Quad Card Port 3"
+  - name: ens1f3
+    mtu: 1500
+    comment: "Quad Card Port 4"
+
+# --- LOGICAL BRIDGE LAYER ---
+pve_bridges:
+  # BRIDGE 1: The WAN Uplink
+  # We map 'eno1' here. This bridge gets the Management IP.
+  - name: vmbr0
+    comment: "WAN Bridge"
+    ports: eno1
+    vlan_aware: "no"
+
+  # BRIDGE 2: The VLAN Trunk
+  # This is a 'floating' bridge. VyOS will attach here to tag traffic (VLAN 10, 20, etc).
+  - name: vmbr1
+    comment: "VLAN Trunk (Internal)"
+    ports: "none"
+    vlan_aware: "yes"
+
+# ==============================================================================
+# 6. KERNEL & BOOT
+# ==============================================================================
+# Enable IOMMU for PCI Passthrough (Requires Host Reboot)
+enable_iommu: true
+kernel_modules:
+  - vfio
+  - vfio_iommu_type1
+  - vfio_pci
+  - vfio_virqfd

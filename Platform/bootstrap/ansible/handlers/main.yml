@@ -1,0 +1,15 @@
+# handlers/main.yml
+---
+- name: Reload Networking
+  command: ifreload -a
+
+- name: Update GRUB
+  command: update-grub
+
+- name: Update Initramfs
+  command: update-initramfs -u -k all
+
+- name: Restart PVE Proxy
+  service:
+    name: pveproxy
+    state: restarted

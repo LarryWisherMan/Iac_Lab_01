@@ -1,0 +1,140 @@
+# ==============================================================================
+# HOMELAB SINGLE SOURCE OF TRUTH
+# Consumed by: Terraform (Infrastructure) & Ansible (Configuration)
+# ==============================================================================
+
+# 1. GLOBAL SITE SETTINGS
+# Defaults applied across the environment
+site:
+  domain: internal.lab
+  supernet: 10.0.0.0/16
+  # The DNS server handed out via DHCP (Pointing to Identity/AD)
+  dns_servers: [10.0.2.1]
+  # Trusted external IP for emergency SSH access
+  trusted_mgmt_ip: 192.168.68.74
+  # Logical to Physical Interface Mapping
+  interfaces:
+    wan: vmbr0
+    trunk: vmbr1
+
+# 2. INFRASTRUCTURE (Terraform Context)
+# Defines "Where" and "How" the VM is built.
+infrastructure:
+  proxmox:
+    endpoint: "https://192.168.68.59:8006/api2/json"
+    node: "pve-gen8-01"
+    storage: "local-lvm"
+
+  router_vm:
+    id: 101
+    name: rtr-vyos-01
+    template_id: 9000
+    cores: 2
+    memory_mb: 2048
+
+# 3. SYSTEM CONFIGURATION (Ansible Context)
+# Users and Access Control
+system:
+  users:
+    - username: platform-admin
+      role: admin
+      # Path relative to the Ansible playbook execution
+      ssh_key_path: "platform/secrets/ssh/platform-admin.pub"
+
+# 4. SERVICE DEFINITIONS
+# Reusable port groups (The "What")
+definitions:
+  services:
+    ad_flows:
+      description: "Active Directory (DNS, Kerberos, LDAP)"
+      protocols: { tcp_udp: [53, 88, 389, 464] }
+    ssh:
+      description: "Secure Shell"
+      protocols: { tcp: [22] }
+    web:
+      description: "HTTP/HTTPS"
+      protocols: { tcp: [80, 443] }
+    icmp:
+      description: "Ping/Traceroute"
+      protocols: { icmp: [] }
+
+# 5. NETWORK SEGMENTS
+# VLANs, Subnets, and Zones.
+# Logic: 'dhcp: true' implies range .50-.199. 'gw' defaults to .1
+segments:
+  - id: 10
+    name: hub-shared
+    role: hub
+    cidr: 10.0.0.0/24
+
+  - id: 20
+    name: management
+    role: management
+    cidr: 10.0.1.0/24
+    dhcp: true
+
+  - id: 30
+    name: identity
+    role: identity
+    cidr: 10.0.2.0/24
+    dhcp: true
+
+  - id: 40
+    name: app-prod
+    role: app-prod
+    cidr: 10.0.10.0/24
+    dhcp: true
+
+  - id: 60
+    name: dmz
+    role: dmz
+    cidr: 10.0.254.0/24
+    # DMZ typically static, no DHCP needed
+
+  - id: 99
+    name: platform-infra
+    role: platform
+    cidr: 10.0.99.0/24
+    dhcp: true
+
+# 6. FIREWALL POLICIES (The Matrix)
+# Defines traffic flows. The Template will auto-add "Established/Related" rules.
+firewall:
+  flows:
+    # --- Inbound Management (WAN -> Router) ---
+    - name: "WAN-to-Local-SSH"
+      src: WAN
+      dest: LOCAL
+      allow: [ssh]
+      source_limit: site.trusted_mgmt_ip
+
+    # --- Internal Management (Mgmt VLAN -> Router) ---
+    - name: "Mgmt-to-Local-Access"
+      src: management
+      dest: LOCAL
+      allow: [ssh, icmp]
+
+    # --- Full Platform Access (Mgmt -> Platform) ---
+    - name: "Mgmt-to-Platform-Admin"
+      src: management
+      dest: platform
+      allow: [any]
+
+    # --- Public Web Hosting (WAN -> DMZ) ---
+    - name: "Public-Web-Access"
+      src: WAN
+      dest: dmz
+      allow: [web]
+
+    # --- Application Logic (App -> Identity) ---
+    - name: "App-to-Identity-Auth"
+      src: app-prod
+      dest: identity
+      allow: [ad_flows]
+
+    # --- Outbound Internet (LAN -> WAN) ---
+    - name: "General-Internet-Access"
+      # Grouping zones simplifies the rule count
+      src: [management, identity, app-prod, platform, dmz]
+      dest: WAN
+      allow: [any]

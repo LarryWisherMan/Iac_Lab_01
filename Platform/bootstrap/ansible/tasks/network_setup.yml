@@ -1,0 +1,17 @@
+---
+- name: Install network configuration tools
+  apt:
+    name: ifupdown2
+    state: present
+    update_cache: yes
+    cache_valid_time: 3600
+
+- name: Configure Network Interfaces
+  template:
+    src: templates/interfaces.j2
+    dest: /etc/network/interfaces
+    # Create a backup (e.g., interfaces.20250103-1200) before overwriting.
+    # Essential if you accidentally break connectivity and need to console in to restore.
+    backup: yes
+    mode: "0644"
+  notify: Reload Networking

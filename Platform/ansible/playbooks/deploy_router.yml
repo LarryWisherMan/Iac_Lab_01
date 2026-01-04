@@ -1,0 +1,11 @@
+---
+- name: Configure VyOS Router (Layer 3)
+  hosts: routers
+  gather_facts: no
+  # Connection vars are now handled automatically by group_vars/routers.yml!
+
+  vars_files:
+    - "../../config/network_model.yaml"
+
+  roles:
+    - vyos_config

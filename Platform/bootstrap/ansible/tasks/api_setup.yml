@@ -1,0 +1,133 @@
+---
+# ==============================================================================
+# 0. INITIALIZE & PRE-FLIGHT
+# ==============================================================================
+- name: Initialize Token Facts (Crash Prevention)
+  set_fact:
+    final_token_id: ""
+    final_token_secret: ""
+    # Check if the variable is defined and not empty in your vault
+    vault_has_token: "{{ vault_pve_token_secret is defined and vault_pve_token_secret | length > 0 }}"
+    # Default to FALSE (don't regen) unless we determine otherwise
+    perform_regen: false
+
+# ==============================================================================
+# 1. USER INTERACTION
+# ==============================================================================
+- name: 🔒 Token found in Vault. Rotate?
+  pause:
+    prompt: "A token is already stored in your Vault. Do you want to DELETE it and GENERATE a new one? (y/yes to rotate, Enter to skip)"
+  register: user_response
+  when: vault_has_token
+
+- name: Set Regeneration Flag
+  set_fact:
+    perform_regen: "{{ user_response.user_input | lower in ['y', 'yes'] }}"
+  when: vault_has_token
+
+- name: Force Regen if Vault is Empty
+  set_fact:
+    perform_regen: true
+  when: not vault_has_token
+
+# ==============================================================================
+# 2. AUTHENTICATION (Root)
+# ==============================================================================
+- name: Authenticate to Proxmox API (Get Ticket)
+  delegate_to: localhost
+  ansible.builtin.uri:
+    url: "https://{{ hostvars[inventory_hostname]['ansible_host'] | default(inventory_hostname) }}:8006/api2/json/access/ticket"
+    method: POST
+    validate_certs: false
+    body_format: form-urlencoded
+    body:
+      username: "root@pam"
+      password: "{{ vault_root_password_plaintext }}"
+  register: pve_auth
+  failed_when: pve_auth.status != 200
+  no_log: true
+  # Only authenticate if we are actually going to talk to the API
+  when: perform_regen
+
+- name: Extract Auth Artifacts
+  set_fact:
+    pve_ticket: "{{ pve_auth.json.data.ticket }}"
+    pve_csrf: "{{ pve_auth.json.data.CSRFPreventionToken }}"
+  when: perform_regen
+
+# ==============================================================================
+# 3. DELETE OLD TOKEN (Cleanup)
+# ==============================================================================
+- name: Delete existing Token (If Regenerating)
+  delegate_to: localhost
+  ansible.builtin.uri:
+    url: "https://{{ hostvars[inventory_hostname]['ansible_host'] | default(inventory_hostname) }}:8006/api2/json/access/users/{{ automation_user }}@pam/token/terraform-plugin"
+    method: DELETE
+    validate_certs: false
+    headers:
+      Cookie: "PVEAuthCookie={{ pve_ticket }}"
+      CSRFPreventionToken: "{{ pve_csrf }}"
+  # We ignore errors (404) in case the token didn't exist anyway
+  failed_when: false
+  when: perform_regen
+
+# ==============================================================================
+# 4. CREATE NEW TOKEN
+# ==============================================================================
+- name: Create Proxmox API token
+  delegate_to: localhost
+  ansible.builtin.uri:
+    url: "https://{{ hostvars[inventory_hostname]['ansible_host'] | default(inventory_hostname) }}:8006/api2/json/access/users/{{ automation_user }}@pam/token/terraform-plugin"
+    method: POST
+    validate_certs: false
+    headers:
+      Cookie: "PVEAuthCookie={{ pve_ticket }}"
+      CSRFPreventionToken: "{{ pve_csrf }}"
+    body_format: form-urlencoded
+    body:
+      comment: "Terraform Automation Token"
+      expire: 0
+      privsep: 0
+  register: token_resp
+  # Strict Check: If we are regenerating, we MUST get a 200 (Created).
+  # 400 means it wasn't deleted properly.
+  failed_when: token_resp.status != 200
+  when: perform_regen
+
+# ==============================================================================
+# 5. SET FINAL FACTS (Logic Branch)
+# ==============================================================================
+
+# Branch A: We just created a new token
+- name: Set Facts from New Token
+  set_fact:
+    final_token_id: "{{ automation_user }}"
+    final_token_secret: "{{ token_resp.json.data.value }}"
+  when:
+    - perform_regen
+    - token_resp.status == 200
+
+# Branch B: We are using the existing Vault token
+- name: Set Facts from Vault
+  set_fact:
+    final_token_id: "{{ vault_pve_token_id | default(automation_user ~ '@pam!terraform-plugin') }}"
+    final_token_secret: "{{ vault_pve_token_secret }}"
+  when:
+    - not perform_regen
+    - vault_has_token
+
+# ==============================================================================
+# 6. DISPLAY WARNING (Only if New)
+# ==============================================================================
+- name: "⚠️  ACTION REQUIRED: BACKUP YOUR NEW TOKEN ⚠️"
+  debug:
+    msg:
+      - "----------------------------------------------------------------"
+      - "NEW TOKEN GENERATED! Please update your vault."
+      - "1. Run: make vault-edit"
+      - "2. Update these lines:"
+      - "----------------------------------------------------------------"
+      - "vault_pve_token_id: '{{ final_token_id }}'"
+      - "vault_pve_token_secret: '{{ final_token_secret }}'"
+      - "----------------------------------------------------------------"
+  when: perform_regen

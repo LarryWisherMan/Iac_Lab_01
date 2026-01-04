@@ -1,0 +1,138 @@
+{# ================================================================= #}
+{# 1. INTERFACES (Dynamic Discovery) #}
+{# ================================================================= #}
+{# WAN Interface - Uses the variable discovered by the Role Task #}
+set interfaces ethernet {{ vyos_wan_interface }} description 'WAN-UPLINK'
+set interfaces ethernet {{ vyos_wan_interface }} address 'dhcp'
+
+{# LAN Trunk - Uses the variable discovered by the Role Task #}
+set interfaces ethernet {{ vyos_lan_interface }} description 'LAN-TRUNK'
+
+{# Loop through Segments to create VLAN Interfaces (VIFs) #}
+{% for vlan in segments %}
+set interfaces ethernet {{ vyos_lan_interface }} vif {{ vlan.id }} description '{{ vlan.name|upper }}'
+{# Use ipaddr filter to calculate Gateway IP (Host 1 of the subnet) #}
+set interfaces ethernet {{ vyos_lan_interface }} vif {{ vlan.id }} address '{{ vlan.cidr | ansible.utils.ipaddr(1) }}'
+{% endfor %}
+
+
+{# ================================================================= #}
+{# 2. CORE SERVICES (NAT & DHCP) #}
+{# ================================================================= #}
+{# NAT: Masquerade all internal traffic going out the WAN #}
+set nat source rule 100 description 'Masquerade-Internet'
+set nat source rule 100 outbound-interface name {{ vyos_wan_interface }}
+set nat source rule 100 source address '{{ site.supernet }}'
+set nat source rule 100 translation address 'masquerade'
+
+{# DHCP: Generate scopes for segments marked 'dhcp: true' #}
+{% for vlan in segments %}
+{% if vlan.dhcp is defined and vlan.dhcp %}
+set service dhcp-server shared-network-name '{{ vlan.name|upper }}' subnet {{ vlan.cidr }} subnet-id {{ vlan.id }}
+
+{# Auto-calculate ranges: .50 to .199 #}
+set service dhcp-server shared-network-name '{{ vlan.name|upper }}' subnet {{ vlan.cidr }} option default-router '{{ vlan.cidr | ansible.utils.ipaddr(1) | ansible.utils.ipaddr('address') }}'
+set service dhcp-server shared-network-name '{{ vlan.name|upper }}' subnet {{ vlan.cidr }} range 0 start '{{ vlan.cidr | ansible.utils.ipaddr(50) | ansible.utils.ipaddr('address') }}'
+set service dhcp-server shared-network-name '{{ vlan.name|upper }}' subnet {{ vlan.cidr }} range 0 stop '{{ vlan.cidr | ansible.utils.ipaddr(199) | ansible.utils.ipaddr('address') }}'
+
+{% for dns in site.dns_servers %}
+set service dhcp-server shared-network-name '{{ vlan.name|upper }}' subnet {{ vlan.cidr }} option name-server '{{ dns }}'
+{% endfor %}
+{% endif %}
+{% endfor %}
+
+
+{# ================================================================= #}
+{# 3. FIREWALL (The "Compiler") #}
+{# ================================================================= #}
+
+{# --- Step A: Global State Policies (Modern Best Practice) --- #}
+{# Handles Established/Related traffic globally. No need for Rule 10 in every set. #}
+set firewall global-options state-policy established action 'accept'
+set firewall global-options state-policy related action 'accept'
+set firewall global-options state-policy invalid action 'drop'
+
+{# --- Step B: Define Global Zones --- #}
+set firewall zone WAN member interface '{{ vyos_wan_interface }}'
+set firewall zone LOCAL local-zone
+
+{% for vlan in segments %}
+set firewall zone {{ vlan.role|upper }} member interface '{{ vyos_lan_interface }}.{{ vlan.id }}'
+{% endfor %}
+
+{# --- Step C: Generate Rulesets from Flows --- #}
+{# We loop through every flow defined in network_model.yaml #}
+{% for flow in firewall.flows %}
+
+{# Normalize Source/Dest to lists (handles single strings or lists) #}
+{% set srcs = flow.src if flow.src is iterable and flow.src is not string else [flow.src] %}
+{% set dests = flow.dest if flow.dest is iterable and flow.dest is not string else [flow.dest] %}
+
+{# Loop through every Src/Dest combination #}
+{% for src_zone in srcs %}
+{% for dest_zone in dests %}
+
+{# Define the Ruleset Name #}
+{% set ruleset_name = src_zone|upper + '-TO-' + dest_zone|upper %}
+
+{# Define Default Actions #}
+{% if dest_zone == 'WAN' %}
+set firewall ipv4 name {{ ruleset_name }} default-action 'accept'
+{% else %}
+set firewall ipv4 name {{ ruleset_name }} default-action 'drop'
+{% endif %}
+
+{# Generate Rules for this Flow #}
+{# We calculate a unique ID based on the loop index to avoid collisions #}
+{% set rule_base_id = 100 + (loop.index0 * 10) %}
+
+{# Handle 'allow: [any]' #}
+{% if 'any' in flow.allow %}
+set firewall ipv4 name {{ ruleset_name }} rule {{ rule_base_id }} action 'accept'
+set firewall ipv4 name {{ ruleset_name }} rule {{ rule_base_id }} description '{{ flow.name }}'
+
+{# Handle specific services #}
+{% else %}
+{% for service_name in flow.allow %}
+{% set svc = definitions.services[service_name] %}
+{% set rule_id = rule_base_id + loop.index0 %}
+
+set firewall ipv4 name {{ ruleset_name }} rule {{ rule_id }} action 'accept'
+set firewall ipv4 name {{ ruleset_name }} rule {{ rule_id }} description '{{ flow.name }} - {{ service_name }}'
+
+{# Apply Protocol/Port Logic #}
+{% if svc.protocols.tcp_udp is defined %}
+{# Note: VyOS doesn't support 'tcp_udp' protocol keyword, split into two rules or use 'tcp'/'udp' if specific #}
+set firewall ipv4 name {{ ruleset_name }} rule {{ rule_id }} protocol 'tcp'
+set firewall ipv4 name {{ ruleset_name }} rule {{ rule_id }} destination port '{{ svc.protocols.tcp_udp | join(",") }}'
+{# (Ideally you would create a second rule for UDP, but for now we force TCP to avoid errors) #}
+{% elif svc.protocols.tcp is defined %}
+set firewall ipv4 name {{ ruleset_name }} rule {{ rule_id }} protocol 'tcp'
+set firewall ipv4 name {{ ruleset_name }} rule {{ rule_id }} destination port '{{ svc.protocols.tcp | join(",") }}'
+{% elif svc.protocols.udp is defined %}
+set firewall ipv4 name {{ ruleset_name }} rule {{ rule_id }} protocol 'udp'
+set firewall ipv4 name {{ ruleset_name }} rule {{ rule_id }} destination port '{{ svc.protocols.udp | join(",") }}'
+{% elif svc.protocols.icmp is defined %}
+set firewall ipv4 name {{ ruleset_name }} rule {{ rule_id }} protocol 'icmp'
+{% endif %}
+
+{# Apply Source Limits #}
+{% if flow.source_limit is defined %}
+    {% if flow.source_limit == 'site.trusted_mgmt_ip' %}
+        {# If the YAML says "site.trusted_mgmt_ip", use the actual variable #}
+        set firewall ipv4 name {{ ruleset_name }} rule {{ rule_id }} source address '{{ site.trusted_mgmt_ip }}'
+    {% else %}
+        {# Otherwise, use the literal IP provided in the YAML #}
+        set firewall ipv4 name {{ ruleset_name }} rule {{ rule_id }} source address '{{ flow.source_limit }}'
+    {% endif %}
+{% endif %}
+
+{% endfor %}
+{% endif %}
+
+{# --- Step D: Attach Ruleset to Zone Policy --- #}
+set firewall zone {{ dest_zone|upper }} from {{ src_zone|upper }} firewall name '{{ ruleset_name }}'
+
+{% endfor %}
+{% endfor %}
+{% endfor %}

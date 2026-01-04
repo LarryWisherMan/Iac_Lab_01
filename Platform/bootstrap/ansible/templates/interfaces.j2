@@ -1,0 +1,50 @@
+# ANSIBLE MANAGED FILE
+# Created by homelab-landing-zone bootstrap
+# ------------------------------------------------------------------------------
+
+auto lo
+iface lo inet loopback
+
+# ------------------------------------------------------------------------------
+# 1. PHYSICAL INTERFACES (The Hardware Layer)
+# ------------------------------------------------------------------------------
+# We iterate through eno1..4 and ens1f0..3 to ensure they are all UP.
+{% for nic in pve_physical_nics %}
+
+auto {{ nic.name }}
+iface {{ nic.name }} inet manual
+    mtu {{ nic.mtu | default(1500) }}
+# {{ nic.comment }}
+
+{% endfor %}
+
+# ------------------------------------------------------------------------------
+# 2. PROXMOX BRIDGES (The Logical Layer)
+# ------------------------------------------------------------------------------
+{% for bridge in pve_bridges %}
+
+auto {{ bridge.name }}
+iface {{ bridge.name }} inet manual
+    # This plugs the physical port (e.g. eno1) into the bridge
+    bridge-ports {{ bridge.ports }}
+
+    # Standard Proxmox Settings
+    bridge-stp off
+    bridge-fd 0
+
+    # VLAN Awareness
+    bridge-vlan-aware {{ bridge.vlan_aware }}
+# {{ bridge.comment }}
+
+{% endfor %}
+
+# ------------------------------------------------------------------------------
+# 3. MANAGEMENT IP (Static)
+# ------------------------------------------------------------------------------
+# The IP lives on vmbr0, which sits on top of eno1.
+auto vmbr0
+iface vmbr0 inet static
+    address {{ ansible_host }}
+    gateway {{ ansible_default_ipv4.gateway | default('192.168.68.1') }}
+    dns-nameservers {{ pve_dns_servers }}
+    dns-search {{ pve_dns_search }}

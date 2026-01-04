@@ -1,0 +1,67 @@
+---
+- name: Bootstrap Proxmox
+  hosts: pve_hosts
+  become: true
+  vars_files:
+    - group_vars/all.yml
+    - group_vars/vault.yml
+
+  pre_tasks:
+    - name: Include Local Prep (SSH Keys)
+      include_tasks: tasks/local_prep.yml
+      args:
+        apply:
+          delegate_to: localhost
+          become: false
+
+  tasks:
+    - name: Configure Users & Access
+      include_tasks: tasks/user_setup.yml
+
+    - name: Configure System Basics (Repos, Time, Packages)
+      include_tasks: tasks/system_config.yml
+
+    # -----------------------------------------------------------
+    # SWITCH: configure_hardware
+    # -----------------------------------------------------------
+    - name: Configure Hardware & UI (IOMMU, Microcode, GRUB)
+      include_tasks: tasks/hardware_setup.yml
+      when: configure_hardware | bool
+
+    - name: Configure Storage Layout
+      include_tasks: tasks/storage_setup.yml
+      tags: storage
+
+    - name: Configure Networking
+      include_tasks: tasks/network_setup.yml
+
+    - name: Generate API Token
+      include_tasks: tasks/api_setup.yml
+      tags: api_token
+
+    - name: Generate Terraform Secrets
+      include_tasks: tasks/tf_handoff.yml
+      when: false  # DISABLED FOR NOW
+
+    # -----------------------------------------------------------
+    # SWITCH: allow_reboot
+    # -----------------------------------------------------------
+    - name: Check if Reboot is required
+      stat:
+        path: /var/run/reboot-required
+      register: reboot_required_file
+
+    - name: Reboot if Kernel/Grub changed
+      reboot:
+        msg: "Rebooting to apply Kernel and IOMMU updates"
+        connect_timeout: 5
+        reboot_timeout: 600
+        pre_reboot_delay: 5
+        post_reboot_delay: 30
+      # Only reboot if the file exists AND the switch is ON
+      when:
+        - reboot_required_file.stat.exists
+        - allow_reboot | bool
+
+  handlers:
+    - import_tasks: handlers/main.yml

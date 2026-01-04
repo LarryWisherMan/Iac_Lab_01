@@ -1,0 +1,80 @@
+---
+# ==============================================================================
+# 1. LINUX LAYER (OS Access)
+# ==============================================================================
+- name: Ensure automation user exists (Linux)
+  user:
+    name: "{{ automation_user }}"
+    password: "{{ automation_user_pass_hash }}"
+    shell: /bin/bash
+    groups: sudo
+    append: yes
+    state: present
+    update_password: on_create
+
+- name: Read Public Key file content (Locally)
+  delegate_to: localhost
+  become: false
+  slurp:
+    src: "{{ paths.ssh_secrets }}/{{ ssh_key_name }}.pub"
+  register: ssh_pub_key_content
+
+- name: Set authorized key for automation user
+  authorized_key:
+    user: "{{ automation_user }}"
+    state: present
+    exclusive: no
+    key: "{{ ssh_pub_key_content['content'] | b64decode }}"
+
+- name: Allow passwordless sudo for automation user
+  copy:
+    content: "{{ automation_user }} ALL=(ALL) NOPASSWD: ALL"
+    dest: "/etc/sudoers.d/{{ automation_user }}"
+    mode: "0440"
+    validate: "visudo -cf %s"
+
+# ==============================================================================
+# 2. PROXMOX LAYER (API & UI Access)
+# ==============================================================================
+# Creating the Linux user isn't enough. We must tell Proxmox "This PAM user
+# is allowed to exist in your database."
+
+- name: Check if User exists in Proxmox
+  command: "pveum user read {{ automation_user }}@pam"
+  register: pve_user_check
+  # 'pveum' returns exit code 1 if user doesn't exist
+  failed_when: false
+  changed_when: false
+
+- name: Add User to Proxmox User Database
+  command: >
+    pveum user add {{ automation_user }}@pam
+    --comment "Managed by Ansible"
+    --email "admin@{{ lab_domain }}"
+  register: pve_user_add
+  # SMART ERROR HANDLING:
+  # 1. If rc != 0 (failure) AND the error message contains "already exists", ignore it.
+  # 2. If it fails for any OTHER reason, throw an error.
+  failed_when:
+    - pve_user_add.rc != 0
+    - "'already exists' not in pve_user_add.stderr"
+  # IDEMPOTENCY:
+  # Only mark the task as "Changed" (Yellow) if we actually created the user (rc=0).
+  # If it existed (rc=2), it stays "Green" (OK).
+  changed_when: pve_user_add.rc == 0
+
+# ==============================================================================
+# 3. PERMISSIONS (Role Assignment)
+# ==============================================================================
+# We grant 'Administrator' rights on the Root path (/) to this user.
+# This ensures the user (and its tokens) can actually do things.
+
+- name: Grant Administrator Role to User
+  command: >
+    pveum acl modify /
+    -user {{ automation_user }}@pam
+    -role Administrator
+  register: pve_acl_result
+  # Ideally we would check idempotency, but running this modify command
+  # repeatedly is harmless (Proxmox handles it gracefully).
+  changed_when: false
