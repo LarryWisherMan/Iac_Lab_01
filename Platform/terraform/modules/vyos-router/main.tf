@@ -40,6 +40,7 @@ resource "proxmox_virtual_environment_vm" "this" {
   #
   network_device {
     bridge       = var.wan_bridge
+    mac_address  = var.wan_mac_address
     model        = "virtio"
     disconnected = false
     enabled      = true

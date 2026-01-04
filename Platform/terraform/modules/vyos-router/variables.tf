@@ -40,6 +40,11 @@ variable "wan_bridge" {
   type        = string
 }
 
+variable "wan_mac_address" {
+  description = "MAC address for the WAN interface"
+  type        = string
+}
+
 variable "lan_bridge" {
   description = "Proxmox bridge for LAN trunk (e.g. vmbr0)"
   type        = string

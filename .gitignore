@@ -47,3 +47,5 @@ Packer/images/**/iso/
 *.vmdk
 *.box
 *.ovf
+
+.vault_pass
