@@ -40,3 +40,10 @@ Packer/images/**/*.qcow2
 Packer/images/**/*.img
 Packer/images/**/output/
 Packer/images/**/iso/
+
+*.iso
+*.qcow2
+*.img
+*.vmdk
+*.box
+*.ovf
